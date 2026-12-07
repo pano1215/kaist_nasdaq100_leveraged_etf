@@ -1,0 +1,4 @@
+﻿risk_a,risk_b,n_a,n_b,intersection,union,jaccard
+volatility,mdd,77,42,42,77,0.5454545454545454
+volatility,duration,77,28,28,77,0.36363636363636365
+mdd,duration,42,28,28,42,0.6666666666666666
