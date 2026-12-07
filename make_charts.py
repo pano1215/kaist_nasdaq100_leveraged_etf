@@ -134,7 +134,6 @@ def vix_charts():
     # (4) 대표 전략(QQQ 50% + TQQQ 50%)의 유효 레버리지 경로와 VIX (3/6/12개월 각각)
     lp = pd.read_csv(os.path.join(OUT_DIR, "vix_leff_path_QQQ50_TQQQ50.csv"))
     lp["Date"] = pd.to_datetime(lp["Date"])
-    th = pd.read_csv(os.path.join(OUT_DIR, "vix_기준값.csv")).set_index("기준")["VIX값"]
     fig, axes = plt.subplots(len(PERIODS) + 1, 1, figsize=(12, 3 * (len(PERIODS) + 1)), dpi=150, sharex=True)
     for ax, period in zip(axes, PERIODS):
         ax.plot(lp["Date"], lp["없음"], label="리밸런싱 없음", color="#B5BAC2", linewidth=0.9)
@@ -145,8 +144,9 @@ def vix_charts():
         ax.legend(frameon=False, ncol=3, loc="upper left", fontsize=8.5)
     axes[0].set_title("QQQ 50% + TQQQ 50% (초기 2배): 리밸런싱 규칙별 레버리지 경로")
     axes[-1].plot(lp["Date"], lp["VIX"], color="#444444", linewidth=0.8)
-    axes[-1].axhline(th["Q3"], color="#D64550", linewidth=0.9, linestyle="--", label=f"Q3 = {th['Q3']:.1f}")
-    axes[-1].axhline(th["Q1"], color="#3A9D6E", linewidth=0.9, linestyle="--", label=f"Q1 = {th['Q1']:.1f}")
+    # 기준선은 거래일별 값(확장창이면 매일 조금씩 바뀜)
+    axes[-1].plot(lp["Date"], lp["기준_Q3"], color="#D64550", linewidth=0.9, linestyle="--", label="Q3 기준")
+    axes[-1].plot(lp["Date"], lp["기준_Q1"], color="#3A9D6E", linewidth=0.9, linestyle="--", label="Q1 기준")
     axes[-1].legend(frameon=False, ncol=2, loc="upper left", fontsize=8.5)
     axes[-1].set_ylabel("VIX")
     for ax in axes:
@@ -179,6 +179,68 @@ def vix_charts():
     fig.tight_layout()
     fig.savefig(os.path.join(OUT_DIR, "vix_위기구간_MDD.png"))
     plt.close(fig)
+
+    # (6) 지적 2: 겉보기 개선 vs 타이밍효과 (초기 2배 혼합전략 평균, 3/6/12개월 각각)
+    lev_path = os.path.join(OUT_DIR, "vix_동일평균레버리지_비교.csv")
+    if os.path.exists(lev_path):
+        lev = pd.read_csv(lev_path)
+        lev = lev[(lev["초기Leff"] == 2.0) & (lev["규칙유형"] == "VIX디레버리징")]
+        d_vix = ["VIX디레버리징_Q1", "VIX디레버리징_Q2", "VIX디레버리징_Q3"]
+        fig, axes = plt.subplots(1, len(PERIODS), figsize=(6 * len(PERIODS), 5.6), dpi=150, sharey=True)
+        width = 0.36
+        for ax, period in zip(axes, PERIODS):
+            sub = lev[lev["정기주기"] == period].set_index("VIX규칙").reindex(d_vix)
+            xs = list(range(len(d_vix)))
+            ax.bar([x - width / 2 for x in xs], sub["겉보기개선_MDD(%p)"].values, width=width, color="#B5BAC2", label="겉보기 개선 (같은 초기 배수 패시브 대비)")
+            ax.bar([x + width / 2 for x in xs], sub["타이밍효과_MDD(%p)"].values, width=width, color="#2E5EAA", label="타이밍효과 (같은 평균 배수 패시브 대비)")
+            labels = []
+            for x, v in zip(xs, d_vix):
+                r = sub.loc[v]
+                ax.text(x - width / 2, r["겉보기개선_MDD(%p)"] + 0.3, f"{r['겉보기개선_MDD(%p)']:.1f}", ha="center", va="bottom", fontsize=8.5)
+                ax.text(x + width / 2, r["타이밍효과_MDD(%p)"] + 0.3, f"{r['타이밍효과_MDD(%p)']:.1f}", ha="center", va="bottom", fontsize=8.5)
+                labels.append(f"{v.split('_')[1]}\n평균 {r['평균Leff']:.2f}배 · CAGR {r['타이밍효과_CAGR(%p)']:+.1f}%p")
+            ax.set_xticks(xs)
+            ax.set_xticklabels(labels, fontsize=8.5)
+            ax.set_title(f"정기 {period} 리밸런싱")
+            ax.axhline(0, color="#444444", linewidth=0.8)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel("MDD 개선 폭 (%p)")
+        axes[-1].legend(frameon=False, fontsize=8.5, loc="upper right")
+        fig.suptitle("VIX 디레버리징의 낙폭 개선: 겉보기 vs 타이밍효과 (초기 2배 혼합전략 평균)\n축 아래 CAGR은 같은 평균 배수 패시브 대비 수익 차이", fontsize=12)
+        fig.tight_layout()
+        fig.savefig(os.path.join(OUT_DIR, "vix_타이밍효과.png"))
+        plt.close(fig)
+
+    # (7) 지적 1: VIX 기준을 정하는 방식별 타이밍효과 (초기 2배, 12개월)
+    cmp_path = os.path.join(OUT_DIR, "vix_기준방식_비교.csv")
+    if os.path.exists(cmp_path):
+        mc = pd.read_csv(cmp_path)
+        mc = mc[(mc["초기Leff"] == 2.0) & (mc["정기주기"] == "12개월") & (mc["규칙유형"] == "VIX디레버리징")]
+        d_vix = ["VIX디레버리징_Q1", "VIX디레버리징_Q2", "VIX디레버리징_Q3"]
+        methods = [("확장창", "#2E5EAA"), ("사전고정", "#3A9D6E"), ("사후", "#D64550")]
+        fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=150)
+        width = 0.26
+        for ax, col, title in [(axes[0], "타이밍효과_MDD(%p)", "타이밍효과: MDD (%p, 클수록 낙폭이 얕음)"),
+                               (axes[1], "타이밍효과_CAGR(%p)", "타이밍효과: CAGR (%p)")]:
+            for i, (m, color) in enumerate(methods):
+                sub = mc[mc["기준방식"] == m].set_index("VIX규칙").reindex(d_vix)
+                label = m + (" (미래 정보 사용)" if m == "사후" else " (미래 정보 없음)")
+                bars = ax.bar([x + (i - 1) * width for x in range(len(d_vix))], sub[col].values, width=width, color=color, label=label)
+                for b, v in zip(bars, sub[col].values):
+                    ax.text(b.get_x() + b.get_width() / 2, v + (0.15 if v >= 0 else -0.15), f"{v:.1f}", ha="center",
+                            va="bottom" if v >= 0 else "top", fontsize=8.5)
+            ax.set_xticks(range(len(d_vix)))
+            ax.set_xticklabels([v.split("_")[1] for v in d_vix])
+            ax.axhline(0, color="#444444", linewidth=0.8)
+            ax.margins(y=0.15)
+            ax.set_title(title)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].legend(frameon=False, fontsize=9)
+        fig.suptitle("VIX 기준을 정하는 방식에 따른 차이 (초기 2배 혼합전략 평균, 12개월 정기, 디레버리징)", fontsize=12)
+        fig.tight_layout()
+        fig.savefig(os.path.join(OUT_DIR, "vix_기준방식_비교.png"))
+        plt.close(fig)
+
 
 def main():
     df = pd.read_csv(os.path.join(OUT_DIR, "all_strategies_metrics.csv"))
